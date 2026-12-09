@@ -16,7 +16,7 @@ if grep -E -q 'StrictHostKeyChecking[[:space:]]+(no|accept-new)' "$config"; then
   exit 1
 fi
 DEPLOY_PATH=${DEPLOY_PATH:-}
-HEALTHCHECK_URL=${HEALTHCHECK_URL:-http://127.0.0.1/up}
+HEALTHCHECK_URL=${HEALTHCHECK_URL:-http://127.0.0.1:8080/up}
 if [[ ! "$DEPLOY_PATH" =~ ^/[A-Za-z0-9._/-]+$ || "$DEPLOY_PATH" == *..* ]]; then
   echo "DEPLOY_PATH is not a safe absolute path." >&2
   exit 1

@@ -14,6 +14,8 @@ use App\Policies\MasterRecordPolicy;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Console\Application as ArtisanApplication;
 use Illuminate\Foundation\Console\ServeCommand as FrameworkServeCommand;
+use Illuminate\Http\Middleware\TrustProxies;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 
@@ -26,6 +28,16 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        // Host nginx forwards these four. Prefix and the AWS ELB header stay untrusted.
+        // The proxy list itself is config('trustedproxy.proxies'). TrustProxies reads
+        // that on each request, so this boot method does not call TrustProxies::at().
+        TrustProxies::withHeaders(
+            Request::HEADER_X_FORWARDED_FOR
+            | Request::HEADER_X_FORWARDED_HOST
+            | Request::HEADER_X_FORWARDED_PORT
+            | Request::HEADER_X_FORWARDED_PROTO
+        );
+
         // The framework rebinds `serve` while booting the console kernel, after this
         // provider. Swap it back once Artisan starts, before the command is resolved.
         // The request worker is a child process, so php.ini has to be on that command line.

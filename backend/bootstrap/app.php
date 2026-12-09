@@ -15,11 +15,9 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        // Behind a load balancer the request arrives as plain HTTP; trust its X-Forwarded-* headers so URLs, secure cookies and rate limits see the real client.
-        $proxies = (string) env('TRUSTED_PROXIES', '');
-        if ($proxies !== '') {
-            $middleware->trustProxies(at: $proxies === '*' ? '*' : array_map('trim', explode(',', $proxies)));
-        }
+        // Proxy addresses come from config/trustedproxy.php. TrustProxies reads that
+        // list on each request. AppServiceProvider limits which X-Forwarded-* headers
+        // count. Do not read env() here. env() returns null after config:cache.
         $middleware->append(SecurityHeaders::class);
         $middleware->statefulApi();
         $middleware->redirectGuestsTo(fn () => rtrim((string) config('app.frontend_url'), '/').'/login');

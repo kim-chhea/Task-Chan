@@ -54,7 +54,7 @@ jobs:
       DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
       VITE_API_URL: ${{ vars.VITE_API_URL }}
       CSP_CONNECT_SRC: ${{ vars.CSP_CONNECT_SRC }}
-      HEALTHCHECK_URL: ${{ vars.HEALTHCHECK_URL || 'http://127.0.0.1/up' }}
+      HEALTHCHECK_URL: ${{ vars.HEALTHCHECK_URL || 'http://127.0.0.1:8080/up' }}
       WEB_USER: ${{ vars.WEB_USER || 'www-data' }}
       PHP_BIN: ${{ vars.PHP_BIN || 'php' }}
       PHP_FPM_SERVICE: ${{ vars.PHP_FPM_SERVICE }}

@@ -23,7 +23,7 @@ fi
     cp .env "$backup"
   fi
   # Called from the EXIT trap, including when composer fails.
-  # shellcheck disable=SC2317
+  # shellcheck disable=SC2317,SC2329
   cleanup() {
     status=$?
     if [[ -n "$backup" && -f "$backup" ]]; then

@@ -97,7 +97,7 @@ SSH_HOST=${SSH_HOST:-}
 SSH_USER=${SSH_USER:-}
 SSH_PORT=${SSH_PORT:-22}
 DEPLOY_PATH=${DEPLOY_PATH:-}
-HEALTHCHECK_URL=${HEALTHCHECK_URL:-http://127.0.0.1/up}
+HEALTHCHECK_URL=${HEALTHCHECK_URL:-http://127.0.0.1:8080/up}
 WEB_USER=${WEB_USER:-www-data}
 PHP_BIN=${PHP_BIN:-php}
 PHP_FPM_SERVICE=${PHP_FPM_SERVICE:-}
@@ -139,7 +139,7 @@ fi
 
 if [[ ! "$HEALTHCHECK_URL" =~ ^https?://[^/[:space:]]+/up$ ]]; then
   echo "Variable HEALTHCHECK_URL must be an http or https URL whose path is /up." >&2
-  echo "Examples: http://127.0.0.1/up or https://api.example.com/up" >&2
+  echo "Examples: http://127.0.0.1:8080/up or https://tasks.alizo.casa/up" >&2
   exit 1
 fi
 
