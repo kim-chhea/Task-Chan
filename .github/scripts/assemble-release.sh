@@ -24,6 +24,8 @@ fi
   fi
   # Called from the EXIT trap, including when composer fails.
   # shellcheck disable=SC2317
+  # Runs via trap.
+  # shellcheck disable=SC2329
   cleanup() {
     status=$?
     if [[ -n "$backup" && -f "$backup" ]]; then
