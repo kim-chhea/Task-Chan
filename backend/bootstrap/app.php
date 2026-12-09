@@ -15,8 +15,9 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        // Trusted proxies are applied in AppServiceProvider from config/trustedproxy.php.
-        // Do not read env() here. env() returns null after `php artisan config:cache`.
+        // Proxy addresses come from config/trustedproxy.php. TrustProxies reads that
+        // list on each request. AppServiceProvider limits which X-Forwarded-* headers
+        // count. Do not read env() here. env() returns null after config:cache.
         $middleware->append(SecurityHeaders::class);
         $middleware->statefulApi();
         $middleware->redirectGuestsTo(fn () => rtrim((string) config('app.frontend_url'), '/').'/login');

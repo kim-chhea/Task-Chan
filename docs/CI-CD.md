@@ -295,10 +295,11 @@ The deploy runs `php artisan csp:nginx` and writes `backend/deploy/nginx/csp.con
 
 The URL the server requests after the symlink moves.
 It must end in `/up`.
-Leave it unset to use `http://127.0.0.1/up`.
-That works when nginx on the same machine answers `/up` on port 80.
-For `tasks.alizo.casa`, host nginx listens on port 8080.
-Set this GitHub variable to `http://127.0.0.1:8080/up`.
+Leave it unset to use `http://127.0.0.1:8080/up`.
+That is the workflow default.
+Port 80 on this machine belongs to Alizo's Docker nginx.
+Task-Chan's nginx answers on port 8080.
+Set the GitHub variable when you need a different URL.
 Laravel does not read `HEALTHCHECK_URL` from the server `.env`.
 A line in that file does not change this check.
 
@@ -430,8 +431,11 @@ Set `TRUSTED_PROXIES=172.28.0.10`.
 Never set it to `*`.
 `*` would trust a spoofed `X-Forwarded-For` from any client.
 The value is read from `config/trustedproxy.php`.
-`AppServiceProvider` passes that list to Laravel's trusted-proxy middleware on boot.
-It still works after `php artisan config:cache`.
+Laravel's `TrustProxies` middleware reads that config on each request.
+`AppServiceProvider` does not copy the list. It only trusts four forwarded headers: For, Host, Port, and Proto.
+`php artisan config:cache` freezes the `.env` file as it is right then.
+Run it again after any later edit.
+Run it as the deploy user, not root, then reload php-fpm.
 
 ### Site tasks.alizo.casa
 
@@ -441,12 +445,17 @@ The step-by-step file for Kim-chhea is `docs/deploy/tasks-alizo-casa-checklist.m
 `backend/DEPLOY.md` has the same values and says what still works on port 8080.
 
 Keep the old `shared/.env` until DNS for `tasks.alizo.casa` is in place and `https://tasks.alizo.casa/up` returns `Application up`.
-Then set these lines and run `php artisan config:clear && php artisan config:cache` from `/var/www/taskchan/current/backend`.
+Then set these lines.
+As the deploy user, not root, from `/var/www/taskchan/current/backend`, run `php artisan config:clear && php artisan config:cache`.
+That freezes the file you just saved.
+Run it again after any later edit.
+Then reload php-fpm: `sudo systemctl reload php8.4-fpm`.
+If that unit name is wrong, run `systemctl list-units | grep fpm` and use the name it prints.
 
 ```
 APP_URL=https://tasks.alizo.casa
 FRONTEND_URL=https://tasks.alizo.casa
-SESSION_DOMAIN=tasks.alizo.casa
+SESSION_DOMAIN=
 SESSION_SECURE_COOKIE=true
 SANCTUM_STATEFUL_DOMAINS=tasks.alizo.casa
 CORS_ALLOWED_ORIGINS=https://tasks.alizo.casa
@@ -454,9 +463,14 @@ TRUSTED_PROXIES=172.28.0.10
 CSP_CONNECT_SRC=
 ```
 
-`SESSION_DOMAIN` is `tasks.alizo.casa`.
+Leave `SESSION_DOMAIN` empty.
+An empty value is a host-only cookie, the strictest choice for one host.
+`SESSION_DOMAIN=tasks.alizo.casa` is an equivalent alternative for this site.
 Do not write `.alizo.casa`.
-A leading dot would send the cookie to every host on that parent domain.
+A leading dot shares the cookie with every `alizo.casa` subdomain, including the main Alizo site.
+
+Alizo's docker compose file must keep the nginx container at `172.28.0.10`.
+If that address changes, change `TRUSTED_PROXIES` to match, cache config again, and reload php-fpm.
 
 `VITE_API_URL` stays empty.
 That variable is for the frontend build, not for `config/*.php`.
@@ -467,13 +481,14 @@ Rebuild the frontend only if you change `VITE_API_URL` or `CSP_CONNECT_SRC`.
 Laravel reads it in `config/csp.php`.
 
 `HEALTHCHECK_URL` is the GitHub variable above.
-Set it to `http://127.0.0.1:8080/up` for this server.
+Leave it unset to use `http://127.0.0.1:8080/up`.
 
 After the new values are cached, `http://SERVER-IP:8080/up` can still return `Application up`.
 Replace `SERVER-IP` with the machine's address.
 Login on that plain-HTTP IP stops working.
 `SESSION_SECURE_COOKIE=true` makes the browser refuse the cookie on `http://`.
-`SESSION_DOMAIN=tasks.alizo.casa` scopes the cookie to that host, so the IP does not get it.
+An empty `SESSION_DOMAIN` is a host-only cookie.
+`SESSION_DOMAIN=tasks.alizo.casa` is an equivalent alternative.
 `SANCTUM_STATEFUL_DOMAINS=tasks.alizo.casa` means an IP `Referer` does not start a session.
 
 The host nginx file for port 8080 is not in this repo.

@@ -32,7 +32,10 @@ The site files can still download on port 8080.
 
 Login on `http://SERVER-IP:8080` will not work after the switch.
 `SESSION_SECURE_COOKIE=true` makes the browser refuse the cookie on plain HTTP.
-`SESSION_DOMAIN=tasks.alizo.casa` makes the cookie belong to that host, so the IP does not get it.
+`SANCTUM_STATEFUL_DOMAINS=tasks.alizo.casa` means a visit from the IP does not start a login session.
+Leave `SESSION_DOMAIN` empty. That cookie is host-only.
+`SESSION_DOMAIN=tasks.alizo.casa` is an equivalent alternative.
+Do not set `.alizo.casa`. A leading dot shares the cookie with every alizo.casa subdomain, including the main Alizo site.
 Sign in on `https://tasks.alizo.casa` instead.
 
 ## Back up the file
@@ -54,16 +57,19 @@ nano /var/www/taskchan/shared/.env
 
 Set these lines.
 If a line is missing, add it.
-`SESSION_DOMAIN` is `tasks.alizo.casa`.
+Leave `SESSION_DOMAIN` empty. Do not write a value after the equals sign.
+`SESSION_DOMAIN=tasks.alizo.casa` is an equivalent alternative if you prefer to name the host.
 Do not write `.alizo.casa`.
-Do not put a dot in front of the name.
+A leading dot shares the cookie with every alizo.casa subdomain, including the main Alizo site.
 `TRUSTED_PROXIES` is `172.28.0.10`.
 Do not set it to `*`.
+Alizo's docker compose file must keep the nginx container at `172.28.0.10`.
+If that address changes, put the new address in `TRUSTED_PROXIES`.
 
 ```
 APP_URL=https://tasks.alizo.casa
 FRONTEND_URL=https://tasks.alizo.casa
-SESSION_DOMAIN=tasks.alizo.casa
+SESSION_DOMAIN=
 SESSION_SECURE_COOKIE=true
 SANCTUM_STATEFUL_DOMAINS=tasks.alizo.casa
 CORS_ALLOWED_ORIGINS=https://tasks.alizo.casa
@@ -83,9 +89,9 @@ Build again only if you change `VITE_API_URL` or `CSP_CONNECT_SRC`.
 `HEALTHCHECK_URL` is not a line in this file.
 Laravel does not read it.
 GitHub Actions reads it.
-The value for this server is `http://127.0.0.1:8080/up`.
-If that GitHub variable is empty, deploys check port 80 (`http://127.0.0.1/up`).
-Ask the person who manages GitHub variables to set it.
+The deploy default is already `http://127.0.0.1:8080/up`.
+Port 80 belongs to Alizo's Docker nginx.
+Set the GitHub variable only when you need a different URL.
 Do not put secrets in that variable.
 
 In nano, save with Ctrl+O, then Enter.
@@ -100,6 +106,17 @@ On port 8080, `$scheme` is `http`.
 
 ## Apply the config
 
+Run the artisan commands as the deploy user, not as root.
+Root would own the cache file, and PHP may not be able to read it.
+The usual account is `deploy`.
+If your prompt is root, switch first:
+
+```bash
+sudo -u deploy -H bash
+```
+
+Then:
+
 ```bash
 cd /var/www/taskchan/current/backend
 php artisan config:clear && php artisan config:cache
@@ -107,8 +124,24 @@ php artisan config:clear && php artisan config:cache
 
 Run both commands from that `backend` directory.
 `current` is the live release.
-`config:cache` is what makes `TRUSTED_PROXIES` stick.
-The app reads it from `config/trustedproxy.php`.
+`config:cache` freezes the env file as it is right now.
+It does not lock one setting forever.
+After any later edit to the env file, run those two commands again.
+
+Leave the deploy user's shell if you switched into it.
+Reload PHP so the workers read the new cache:
+
+```bash
+sudo systemctl reload php8.4-fpm
+```
+
+If that name is wrong, find the real one:
+
+```bash
+systemctl list-units | grep fpm
+```
+
+Use the name that list shows.
 
 ## Check
 
@@ -129,7 +162,8 @@ Open the browser's cookie list.
 The session cookie is named `task-chan-session` when `APP_NAME` is `Task-Chan`.
 It shows the Secure flag.
 `XSRF-TOKEN` shows the Secure flag too.
-The domain is `tasks.alizo.casa`.
+With an empty `SESSION_DOMAIN`, the cookie is host-only for `tasks.alizo.casa`.
+It must not say `.alizo.casa`.
 
 ## Roll back
 
@@ -139,7 +173,10 @@ Use the backup name you wrote down.
 cp -a /var/www/taskchan/shared/.env.bak-TIMESTAMP /var/www/taskchan/shared/.env
 cd /var/www/taskchan/current/backend
 php artisan config:clear && php artisan config:cache
+sudo systemctl reload php8.4-fpm
 ```
 
 Replace `TIMESTAMP` with the real backup name.
+Run the artisan commands as the deploy user, not as root.
+Reload PHP with the unit name from `systemctl list-units | grep fpm` when it is not `php8.4-fpm`.
 Then try the address that worked before the edit.
