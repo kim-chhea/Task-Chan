@@ -133,11 +133,76 @@ location ~ ^/verify-email/[^/]+/[^/]+$ {
 
 If Laravel itself returns the SPA HTML, `app/Http/Middleware/SecurityHeaders.php` sets this same header on any `text/html` response (with `connect-src` from `CSP_CONNECT_SRC` and a per-request style nonce) and replaces `__CSP_NONCE__` in the body. It does not set the CSP on JSON.
 
+## tasks.alizo.casa
+
+Public URL: `https://tasks.alizo.casa`. One host serves the SPA and `/api`.
+
+A separate Docker nginx container (`172.28.0.10`) terminates TLS. It proxies plain HTTP to this machine's nginx on port 8080. PHP then sees the browser's scheme only when that Docker address is a trusted proxy and the `X-Forwarded-Proto` header still says `https`.
+
+This repo does not contain that host nginx server block. `backend/deploy/nginx/csp.conf` is a CSP snippet. It does not listen on 8080, and it does not set `X-Forwarded-Proto`. The server block on the machine is owned by DevOps. It must accept `Host: tasks.alizo.casa` (or be `default_server` on port 8080) and it must forward the Docker proxy's `X-Forwarded-Proto`. It must not replace that header with `$scheme`. On port 8080, `$scheme` is `http`, so a replacement would make Laravel treat real HTTPS requests as HTTP.
+
+Set these in `/var/www/taskchan/shared/.env` when you are ready to switch. The same block is commented in `.env.example` and filled in `.env.production.example`. Kim-chhea's steps are in [`../docs/deploy/tasks-alizo-casa-checklist.md`](../docs/deploy/tasks-alizo-casa-checklist.md).
+
+```
+APP_URL=https://tasks.alizo.casa
+FRONTEND_URL=https://tasks.alizo.casa
+SESSION_DOMAIN=tasks.alizo.casa
+SESSION_SECURE_COOKIE=true
+SANCTUM_STATEFUL_DOMAINS=tasks.alizo.casa
+CORS_ALLOWED_ORIGINS=https://tasks.alizo.casa
+TRUSTED_PROXIES=172.28.0.10
+CSP_CONNECT_SRC=
+```
+
+`SESSION_DOMAIN` is `tasks.alizo.casa`. It has no leading dot. A leading dot would send the session cookie to every host under `alizo.casa`.
+
+`TRUSTED_PROXIES` is the Docker nginx address. Never `*`. `*` would trust a spoofed `X-Forwarded-For` from any client. The app reads this from `config/trustedproxy.php` via `config()`. `App\Providers\AppServiceProvider::boot()` passes a non-empty list to `TrustProxies::at()`. That still works after `php artisan config:cache`. `env('TRUSTED_PROXIES')` is not read from `bootstrap/app.php`, because `env()` returns null once the config cache exists.
+
+Where each key is read:
+
+| Key | Read by |
+|---|---|
+| `APP_URL` | `config/app.php` (`url`) |
+| `FRONTEND_URL` | `config/app.php` (`frontend_url`) |
+| `SESSION_DOMAIN` | `config/session.php` (`domain`) |
+| `SESSION_SECURE_COOKIE` | `config/session.php` (`secure`) |
+| `SANCTUM_STATEFUL_DOMAINS` | `config/sanctum.php` (`stateful`) |
+| `CORS_ALLOWED_ORIGINS` | `config/cors.php` (`allowed_origins`) |
+| `TRUSTED_PROXIES` | `config/trustedproxy.php` (`proxies`) |
+| `CSP_CONNECT_SRC` | `config/csp.php` (`connect_src`), and the frontend build |
+| `VITE_API_URL` | Not a Laravel config key. Vite reads it (`frontend/vite.config.ts`, `frontend/src/lib/api.ts`) and `.github/scripts/build-frontend.sh` checks it. Leave it empty so the browser calls `/api` on this host. Rebuild the frontend after changing it. |
+| `HEALTHCHECK_URL` | Not a Laravel config key. GitHub Actions passes it to `.github/scripts/remote-deploy.sh`. A line in the server `.env` does not change the deploy check. For this host set the GitHub variable to `http://127.0.0.1:8080/up`. If the variable is unset, deploys use `http://127.0.0.1/up` (port 80). |
+
+### What still answers on port 8080
+
+After these values are cached, `GET http://SERVER-IP:8080/up` can still return `Application up`. Replace `SERVER-IP` with the machine's address. That route does not use a session cookie. The SPA's HTML and hashed assets can still download if nginx is still listening on 8080.
+
+Login on that plain-HTTP IP address stops working, for three settings at once:
+
+- `SESSION_SECURE_COOKIE=true` marks the session cookie `Secure`. Browsers do not store that cookie on `http://`.
+- `SESSION_DOMAIN=tasks.alizo.casa` scopes the cookie to that host. The browser does not keep it for a raw IP.
+- `SANCTUM_STATEFUL_DOMAINS=tasks.alizo.casa` means Sanctum starts the session only when `Referer` or `Origin` is that host. A request from the IP is a guest.
+
+The session cookie name is `task-chan-session` when `APP_NAME` is `Task-Chan` and `SESSION_COOKIE` is unset. The `XSRF-TOKEN` cookie uses the same `Secure` flag and domain.
+
+### Order of operations
+
+Keep the old `shared/.env` until both of these are true: DNS for `tasks.alizo.casa` points at this server, and `curl -fsS https://tasks.alizo.casa/up` shows `Application up`. Switching earlier turns off IP login before HTTPS login works.
+
+1. Confirm DNS and `https://tasks.alizo.casa/up`.
+2. Back up `/var/www/taskchan/shared/.env`.
+3. Set the block above. Leave `CSP_CONNECT_SRC` empty. Leave `VITE_API_URL` empty in the frontend build.
+4. From the current release's backend directory (`/var/www/taskchan/current/backend`), run `php artisan config:clear && php artisan config:cache`.
+5. Rebuild the frontend only if `VITE_API_URL` or `CSP_CONNECT_SRC` changed. An already-empty pair does not need a new build.
+6. Log in at `https://tasks.alizo.casa`. The session cookie should show the `Secure` flag.
+
+To go back, restore the backup and run `config:clear` and `config:cache` again from that same backend directory.
+
 ## After deploy
 Log in, check `/today`, complete an item, confirm the token card matches `/locker`.
 ## Production checklist
 - `APP_DEBUG=false`, a fresh `APP_KEY` (`php artisan key:generate --show`), and a dedicated MySQL user (not `root`) with rights on the app database only.
-- Leave `TRUSTED_PROXIES` blank unless the app sits behind a proxy. Then set it to the real proxy or load-balancer IPs, comma-separated. `*` trusts a spoofed `X-Forwarded-For`.
+- `TRUSTED_PROXIES` stays blank unless a proxy sends `X-Forwarded-*`. For `tasks.alizo.casa` set it to `172.28.0.10`. Never `*`. `*` trusts a spoofed `X-Forwarded-For`. The list is read from `config/trustedproxy.php` after `php artisan config:cache`.
 - **Mail:** `MAIL_MAILER=log` only writes reset links to the log. Set a real mailer (`MAIL_MAILER=smtp` plus `MAIL_*`) or password reset will not reach you.
 - Run `php artisan optimize` after each deploy. Back up the database and the file disk.
 - API responses carry `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy: same-origin` and `Cache-Control: no-store` (see `app/Http/Middleware/SecurityHeaders.php`). The SPA document (`index.html`, including the `try_files` fallback) carries that same `Referrer-Policy` (not `no-referrer`), plus `Content-Security-Policy` and `Cache-Control: no-store`. `/assets/*` does not get `no-store`. Split-host deploys set `CSP_CONNECT_SRC` to the API origin for both Laravel and the frontend build, and `deploy/nginx/csp.conf` was regenerated with `php artisan csp:nginx`.

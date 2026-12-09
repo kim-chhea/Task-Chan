@@ -296,8 +296,11 @@ The deploy runs `php artisan csp:nginx` and writes `backend/deploy/nginx/csp.con
 The URL the server requests after the symlink moves.
 It must end in `/up`.
 Leave it unset to use `http://127.0.0.1/up`.
-That works when nginx on the same machine answers `/up`.
-A public API host looks like `https://api.example.com/up`.
+That works when nginx on the same machine answers `/up` on port 80.
+For `tasks.alizo.casa`, host nginx listens on port 8080.
+Set this GitHub variable to `http://127.0.0.1:8080/up`.
+Laravel does not read `HEALTHCHECK_URL` from the server `.env`.
+A line in that file does not change this check.
 
 Laravel already serves `/up`.
 HTTP 200 is not enough.
@@ -421,9 +424,62 @@ Set a real `APP_KEY` (`php artisan key:generate --show`), a real database passwo
 Set `APP_ENV=production` and `APP_DEBUG=false`.
 Do not commit this file.
 
-`TRUSTED_PROXIES` can stay empty when nginx and PHP are on the same machine.
-Set it to the load balancer IP only if a proxy is in front and sends `X-Forwarded-*` headers.
-The value is read from `config/trustedproxy.php`, so it still works after `php artisan config:cache`.
+`TRUSTED_PROXIES` can stay empty when nginx and PHP are on the same machine and no proxy sets `X-Forwarded-*`.
+For `https://tasks.alizo.casa`, Docker nginx at `172.28.0.10` terminates TLS and proxies plain HTTP to host nginx on port 8080.
+Set `TRUSTED_PROXIES=172.28.0.10`.
+Never set it to `*`.
+`*` would trust a spoofed `X-Forwarded-For` from any client.
+The value is read from `config/trustedproxy.php`.
+`AppServiceProvider` passes that list to Laravel's trusted-proxy middleware on boot.
+It still works after `php artisan config:cache`.
+
+### Site tasks.alizo.casa
+
+One host serves the SPA and `/api`.
+The public URL is `https://tasks.alizo.casa`.
+The step-by-step file for Kim-chhea is `docs/deploy/tasks-alizo-casa-checklist.md`.
+`backend/DEPLOY.md` has the same values and says what still works on port 8080.
+
+Keep the old `shared/.env` until DNS for `tasks.alizo.casa` is in place and `https://tasks.alizo.casa/up` returns `Application up`.
+Then set these lines and run `php artisan config:clear && php artisan config:cache` from `/var/www/taskchan/current/backend`.
+
+```
+APP_URL=https://tasks.alizo.casa
+FRONTEND_URL=https://tasks.alizo.casa
+SESSION_DOMAIN=tasks.alizo.casa
+SESSION_SECURE_COOKIE=true
+SANCTUM_STATEFUL_DOMAINS=tasks.alizo.casa
+CORS_ALLOWED_ORIGINS=https://tasks.alizo.casa
+TRUSTED_PROXIES=172.28.0.10
+CSP_CONNECT_SRC=
+```
+
+`SESSION_DOMAIN` is `tasks.alizo.casa`.
+Do not write `.alizo.casa`.
+A leading dot would send the cookie to every host on that parent domain.
+
+`VITE_API_URL` stays empty.
+That variable is for the frontend build, not for `config/*.php`.
+Empty means the browser calls `/api` on the same host.
+Rebuild the frontend only if you change `VITE_API_URL` or `CSP_CONNECT_SRC`.
+
+`CSP_CONNECT_SRC` stays empty.
+Laravel reads it in `config/csp.php`.
+
+`HEALTHCHECK_URL` is the GitHub variable above.
+Set it to `http://127.0.0.1:8080/up` for this server.
+
+After the new values are cached, `http://SERVER-IP:8080/up` can still return `Application up`.
+Replace `SERVER-IP` with the machine's address.
+Login on that plain-HTTP IP stops working.
+`SESSION_SECURE_COOKIE=true` makes the browser refuse the cookie on `http://`.
+`SESSION_DOMAIN=tasks.alizo.casa` scopes the cookie to that host, so the IP does not get it.
+`SANCTUM_STATEFUL_DOMAINS=tasks.alizo.casa` means an IP `Referer` does not start a session.
+
+The host nginx file for port 8080 is not in this repo.
+DevOps owns it.
+It must not set `X-Forwarded-Proto` to `$scheme` on that port.
+`$scheme` there is `http`, which would hide the browser's `https`.
 
 Point nginx at the live folders:
 
